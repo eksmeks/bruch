@@ -101,6 +101,7 @@
   .frac-input .bar { height: 2px; background: var(--fg); border-radius: 1px; }
   .frac-input input { text-align: center; }
   .frac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; }
+  .hint-col { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
   .live { font-family: var(--font-num); font-size: 1.1rem; color: var(--muted); min-height: 1.6em; overflow-wrap: anywhere; }
   .live b { color: var(--fg); font-weight: 600; }
   .hint { font-size: 0.82rem; color: var(--muted); margin: 0; }
@@ -131,7 +132,7 @@
 <div class="wrap">
   <header>
     <h1>Heb dir keinen Bruch. Rechne dir lieber einen.</h1>
-    <p class="sub">a &lt; 100 und b &lt; 20</p>
+    <p class="sub">Brüche a/b mit a &lt; 100 und b &lt; 20 im Kopf in Dezimalzahlen umrechnen, und zurück.</p>
   </header>
 
   <div class="stats" aria-label="Punktestand">
@@ -168,7 +169,10 @@
           <span class="bar"></span>
           <input class="num" id="in-b" type="text" inputmode="numeric" aria-label="b (Nenner, kleiner als 20)" placeholder="b">
         </div>
-        <div class="live" id="live" aria-live="polite"></div>
+        <div class="hint-col">
+          <button type="button" class="secondary" id="btn-hint">hint</button>
+          <div class="live" id="live" aria-live="polite"></div>
+        </div>
       </div>
       <p class="hint">Es gilt a &lt; 100 und b &lt; 20. Jeder Bruch, dessen ersten 4 Nachkommastellen stimmen, zählt.</p>
     </section>
@@ -245,6 +249,7 @@
     fb.className = "feedback";
     btnCheck.textContent = "Prüfen";
     btnSkip.hidden = false;
+    $("btn-hint").hidden = false;
 
     $("q-f2d").hidden = type !== "f2d";
     $("q-d2f").hidden = type !== "d2f";
@@ -263,14 +268,14 @@
     }
   }
 
-  function updateLive() {
-    if (!state.q || state.q.type !== "d2f") return;
-    var sa = $("in-a").value.trim(), sb = $("in-b").value.trim();
-    if (!sa || !sb) { $("live").innerHTML = ""; return; }
+  function showHint() {
+    if (!state.q || state.q.type !== "d2f" || state.answered) return;
     var p = parseFraction();
-    if (p.error) { $("live").textContent = ""; return; }
+    if (p.error) { $("live").textContent = ""; errEl.textContent = p.error; return; }
+    errEl.textContent = "";
     $("live").innerHTML = p.a + "/" + p.b + " = <b>" + fmt7(p.a, p.b) + "</b>";
   }
+  function clearHint() { $("live").innerHTML = ""; }
 
   function setStats() {
     $("st-ok").textContent = state.ok;
@@ -299,6 +304,8 @@
     ["dec", "in-a", "in-b"].forEach(function (id) { $(id).disabled = true; });
     btnCheck.textContent = "Nächste Frage";
     btnSkip.hidden = true;
+    $("btn-hint").hidden = true;
+    clearHint();
     btnCheck.focus();
   }
 
@@ -351,7 +358,8 @@
     newQuestion();
   });
 
-  ["in-a", "in-b"].forEach(function (id) { $(id).addEventListener("input", updateLive); });
+  ["in-a", "in-b"].forEach(function (id) { $(id).addEventListener("input", clearHint); });
+  $("btn-hint").addEventListener("click", showHint);
 
   document.querySelectorAll('input[name="mode"]').forEach(function (r) {
     r.addEventListener("change", function () {
