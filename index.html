@@ -67,7 +67,7 @@
   h1 { font-family: var(--font-head); font-size: 1.6rem; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
   .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
 
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
   .stat span { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
   .stat b { font-family: var(--font-num); font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -122,6 +122,19 @@
   .feedback .detail { color: var(--fg); }
   .error { color: var(--bad); font-size: 0.88rem; min-height: 1.3em; margin: 0; }
 
+  .sum-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .sum-total { font-family: var(--font-num); font-size: 2.6rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .sum-total span { font-family: var(--font-body); font-size: 1rem; font-weight: 400; color: var(--muted); }
+  .sum-meta, .sum-record { margin: 2px 0 0; color: var(--muted); font-size: 0.92rem; }
+  .sum-record.new { color: var(--ok); font-weight: 600; }
+  .tablewrap { overflow-x: auto; }
+  .sum-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  .sum-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .sum-table td { padding: 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sum-table .n { text-align: right; }
+  .sum-table .mono { font-family: var(--font-num); }
+  .r-ok { color: var(--ok); } .r-bad { color: var(--bad); } .r-skip { color: var(--muted); }
+
   @media (prefers-reduced-motion: no-preference) {
     .feedback { animation: pop 0.18s ease-out; }
     @keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -136,9 +149,10 @@
   </header>
 
   <div class="stats" aria-label="Punktestand">
+    <div class="stat"><span>Frage</span><b id="st-q">1/7</b></div>
     <div class="stat"><span>Richtig</span><b id="st-ok">0</b></div>
-    <div class="stat"><span>Versuche</span><b id="st-total">0</b></div>
-    <div class="stat"><span>Serie</span><b id="st-streak">0</b></div>
+    <div class="stat"><span>Punkte</span><b id="st-pts">0.0</b></div>
+    <div class="stat"><span>Zeit</span><b id="st-time">0 s</b></div>
   </div>
 
   <div class="modes" role="radiogroup" aria-label="Aufgabentyp">
@@ -174,7 +188,7 @@
           <div class="live" id="live" aria-live="polite"></div>
         </div>
       </div>
-      <p class="hint">Es gilt a &lt; 100 und b &lt; 20. Jeder Bruch, dessen ersten 4 Nachkommastellen stimmen, zählt.</p>
+      <p class="hint">Jeder Bruch, dessen ersten 4 Nachkommastellen stimmen, zählt.</p>
     </section>
 
     <p class="error" id="error" role="alert"></p>
@@ -185,16 +199,33 @@
       <button type="button" class="secondary" id="btn-skip">Überspringen</button>
     </div>
   </form>
+
+  <section class="card" id="summary" hidden aria-live="polite">
+    <div>
+      <span class="sum-label">Runde beendet</span>
+      <div class="sum-total"><b id="sum-total">0.0</b> <span>Punkte</span></div>
+      <p class="sum-meta" id="sum-meta"></p>
+      <p class="sum-record" id="sum-record"></p>
+    </div>
+    <div class="tablewrap">
+      <table class="sum-table">
+        <thead><tr><th>#</th><th>Aufgabe</th><th>Ergebnis</th><th class="n">Zeit</th><th class="n">Punkte</th></tr></thead>
+        <tbody id="sum-body"></tbody>
+      </table>
+    </div>
+    <div class="actions"><button type="button" id="btn-new">Neue Runde</button></div>
+  </section>
 </div>
 
 <script>
 (function () {
   var S = 10000;
-  var state = { mode: "mixed", q: null, answered: false, ok: 0, total: 0, streak: 0 };
+  var ROUND = 7;
+  var state = { mode: "mixed", q: null, answered: false, start: 0, results: [], best: null };
 
   var $ = function (id) { return document.getElementById(id); };
-  var form = $("quiz"), errEl = $("error"), fb = $("feedback");
-  var btnCheck = $("btn-check"), btnSkip = $("btn-skip");
+  var form = $("quiz"), summary = $("summary"), errEl = $("error"), fb = $("feedback");
+  var btnCheck = $("btn-check"), btnSkip = $("btn-skip"), btnHint = $("btn-hint");
 
   function rnd(n) { return Math.floor(Math.random() * n); }
   function gcd(x, y) { return y ? gcd(y, x % y) : x; }
@@ -205,14 +236,17 @@
   }
   function match(u, c) { return u.t === c.t || u.r === c.r; }
 
+  function pad(n, len) { var s = String(n); while (s.length < len) s = "0" + s; return s; }
+
   // 7 Nachkommastellen, abgeschnitten
   function fmt7(a, b) {
     var n = Math.floor((a * 1e7) / b);
-    var ip = Math.floor(n / 1e7);
-    var fp = String(n % 1e7);
-    while (fp.length < 7) fp = "0" + fp;
     var more = (a * 1e7) % b !== 0;
-    return ip + "." + fp + (more ? "…" : "");
+    return Math.floor(n / 1e7) + "." + pad(n % 1e7, 7) + (more ? "…" : "");
+  }
+  function dec4(a, b) {
+    var t = Math.floor((a * S) / b);
+    return Math.floor(t / S) + "." + pad(t % S, 4);
   }
 
   function parseDec(s) {
@@ -237,26 +271,64 @@
     return { a: a, b: b };
   }
 
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  // ---------- Punkte ----------
+  function isEasy(b) { return b === 1 || b === 2 || b === 10; }
+
+  function score(q, ok, secs) {
+    var bt = secs === 0 ? 100 : secs;      // unter 1 s zählt wie 100 s
+    var base = ok ? 7 : 0;
+    var bonus;
+    if (isEasy(q.b)) bonus = 7 / bt;
+    else if (!ok) bonus = 2;
+    else if (q.b > 12) bonus = 97 / bt;
+    else bonus = 37 / bt;
+    return { base: base, bonus: bonus, label: (!ok && !isEasy(q.b)) ? "Trostpunkte" : "Zeitbonus" };
+  }
+
+  function tick() {
+    if (state.answered || !summary.hidden) return;
+    $("st-time").textContent = Math.floor((Date.now() - state.start) / 1000) + " s";
+  }
+  setInterval(tick, 250);
+
+  function setStats() {
+    var done = state.results.length;
+    var qn = Math.min(done + (state.answered ? 0 : 1), ROUND);
+    var okc = 0, pts = 0;
+    state.results.forEach(function (r) { if (r.ok) okc += 1; pts += r.pts; });
+    $("st-q").textContent = qn + "/" + ROUND;
+    $("st-ok").textContent = okc;
+    $("st-pts").textContent = pts.toFixed(1);
+  }
+
+  // ---------- Fragen ----------
   function newQuestion() {
     var type = state.mode === "mixed" ? (Math.random() < 0.5 ? "f2d" : "d2f") : state.mode;
     var a, b;
     do { a = 1 + rnd(99); b = 2 + rnd(18); } while (gcd(a, b) !== 1);
     state.q = { type: type, a: a, b: b };
     state.answered = false;
+    state.start = Date.now();
+    tick();
 
     errEl.textContent = "";
     fb.hidden = true;
     fb.className = "feedback";
     btnCheck.textContent = "Prüfen";
     btnSkip.hidden = false;
-    $("btn-hint").hidden = false;
+    btnHint.hidden = false;
 
     $("q-f2d").hidden = type !== "f2d";
     $("q-d2f").hidden = type !== "d2f";
 
-    var inputs = [$("dec"), $("in-a"), $("in-b")];
-    inputs.forEach(function (el) { el.value = ""; el.disabled = false; });
-    $("live").innerHTML = "";
+    ["dec", "in-a", "in-b"].forEach(function (id) { $(id).value = ""; $(id).disabled = false; });
+    clearHint();
 
     if (type === "f2d") {
       $("f-a").textContent = a;
@@ -266,6 +338,7 @@
       $("target").textContent = fmt7(a, b).replace("…", "");
       $("in-a").focus();
     }
+    setStats();
   }
 
   function showHint() {
@@ -276,12 +349,6 @@
     $("live").innerHTML = p.a + "/" + p.b + " = <b>" + fmt7(p.a, p.b) + "</b>";
   }
   function clearHint() { $("live").innerHTML = ""; }
-
-  function setStats() {
-    $("st-ok").textContent = state.ok;
-    $("st-total").textContent = state.total;
-    $("st-streak").textContent = state.streak;
-  }
 
   function showFeedback(ok, title, lines) {
     fb.className = "feedback " + (ok ? "ok" : "bad");
@@ -296,78 +363,140 @@
     fb.hidden = false;
   }
 
-  function finish(ok) {
+  function resolve(ok, lines) {
+    var q = state.q;
+    var secs = Math.floor((Date.now() - state.start) / 1000);
+    var sc = score(q, ok, secs);
+    var pts = sc.base + sc.bonus;
+    state.results.push({ a: q.a, b: q.b, ok: ok, skipped: false, secs: secs, pts: pts });
     state.answered = true;
-    state.total += 1;
-    if (ok) { state.ok += 1; state.streak += 1; } else { state.streak = 0; }
-    setStats();
+    $("st-time").textContent = secs + " s";
+
+    var timeLine = "Brain time: <code>" + secs + " s</code>" + (secs === 0 ? " (zählt als 100 s)" : "");
+    var ptsLine = "Punkte: <b>+" + pts.toFixed(1) + "</b> (" + sc.base + " + " + sc.bonus.toFixed(1) + " " + sc.label + ")";
+    showFeedback(ok, ok ? "Richtig" : "Nicht ganz", lines.concat([timeLine, ptsLine]));
+
     ["dec", "in-a", "in-b"].forEach(function (id) { $(id).disabled = true; });
-    btnCheck.textContent = "Nächste Frage";
+    btnCheck.textContent = state.results.length >= ROUND ? "Ergebnis anzeigen" : "Nächste Frage";
     btnSkip.hidden = true;
-    $("btn-hint").hidden = true;
+    btnHint.hidden = true;
     clearHint();
+    setStats();
     btnCheck.focus();
   }
 
   function check() {
     var q = state.q;
     var c = valOf(q.a, q.b);
-    var right = q.a + "/" + q.b + " = <code>" + fmt7(q.a, q.b) + "</code>";
+    var ok, lines;
 
     if (q.type === "f2d") {
       var u = parseDec($("dec").value);
       if (!u) { errEl.textContent = "Bitte eine Dezimalzahl eingeben, zum Beispiel 2.8571."; return; }
-      errEl.textContent = "";
-      var ok = match(u, c);
+      ok = match(u, c);
       var shown = $("dec").value.trim().replace(",", ".");
-      showFeedback(ok, ok ? "Richtig" : "Nicht ganz", [
-        "Deine Eingabe: <code></code>".replace("<code></code>", "<code>" + escapeHtml(shown) + "</code>"),
-        "Richtig: " + right
-      ]);
-      finish(ok);
+      lines = [
+        "Deine Eingabe: <code>" + escapeHtml(shown) + "</code>",
+        "Richtig: " + q.a + "/" + q.b + " = <code>" + fmt7(q.a, q.b) + "</code>"
+      ];
     } else {
       var p = parseFraction();
       if (p.error) { errEl.textContent = p.error; return; }
-      errEl.textContent = "";
-      var ok2 = match(valOf(p.a, p.b), c);
-      showFeedback(ok2, ok2 ? "Richtig" : "Nicht ganz", [
+      ok = match(valOf(p.a, p.b), c);
+      lines = [
         "Dein Bruch: " + p.a + "/" + p.b + " = <code>" + fmt7(p.a, p.b) + "</code>",
         "Gesucht: <code>" + fmt7(q.a, q.b).replace("…", "") + "</code>",
-        ok2 ? "Ein passendes Beispiel: " + q.a + "/" + q.b : "Ein passender Bruch: " + q.a + "/" + q.b
-      ]);
-      finish(ok2);
+        (ok ? "Ein passendes Beispiel: " : "Ein passender Bruch: ") + q.a + "/" + q.b
+      ];
     }
+    errEl.textContent = "";
+    resolve(ok, lines);
   }
 
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, function (ch) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  // ---------- Runden ----------
+  function advance() {
+    if (state.results.length >= ROUND) showSummary(); else newQuestion();
+  }
+
+  function startRound() {
+    state.results = [];
+    summary.hidden = true;
+    form.hidden = false;
+    newQuestion();
+  }
+
+  function showSummary() {
+    var total = 0, okc = 0, tsum = 0, tn = 0;
+    state.results.forEach(function (r) {
+      total += r.pts;
+      if (r.ok) okc += 1;
+      if (!r.skipped) { tsum += r.secs; tn += 1; }
     });
+
+    $("sum-total").textContent = total.toFixed(1);
+    $("sum-meta").textContent = okc + " von " + ROUND + " richtig" +
+      (tn ? " · Ø " + (tsum / tn).toFixed(1) + " s pro Frage" : "");
+
+    var rec = $("sum-record");
+    if (state.best === null) {
+      rec.textContent = "Bestmarke dieser Sitzung: " + total.toFixed(1);
+      rec.className = "sum-record";
+    } else if (total > state.best) {
+      rec.textContent = "Neue Bestmarke. Vorher: " + state.best.toFixed(1);
+      rec.className = "sum-record new";
+    } else {
+      rec.textContent = "Bestmarke dieser Sitzung: " + state.best.toFixed(1);
+      rec.className = "sum-record";
+    }
+    if (state.best === null || total > state.best) state.best = total;
+
+    var body = $("sum-body");
+    body.innerHTML = "";
+    state.results.forEach(function (r, i) {
+      var st = r.skipped ? ["übersprungen", "r-skip"] : r.ok ? ["richtig", "r-ok"] : ["falsch", "r-bad"];
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        "<td>" + (i + 1) + "</td>" +
+        '<td class="mono">' + r.a + "/" + r.b + " = " + dec4(r.a, r.b) + "</td>" +
+        '<td class="' + st[1] + '">' + st[0] + "</td>" +
+        '<td class="n">' + (r.skipped ? "–" : r.secs + " s") + "</td>" +
+        '<td class="n mono">' + r.pts.toFixed(1) + "</td>";
+      body.appendChild(tr);
+    });
+
+    form.hidden = true;
+    summary.hidden = false;
+    setStats();
+    $("btn-new").focus();
   }
 
+  // ---------- Ereignisse ----------
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    if (state.answered) newQuestion(); else check();
+    if (state.answered) advance(); else check();
   });
 
   btnSkip.addEventListener("click", function () {
     var q = state.q;
-    state.total += 1;
-    state.streak = 0;
-    setStats();
-    newQuestion();
+    state.results.push({ a: q.a, b: q.b, ok: false, skipped: true, secs: null, pts: 0 });
+    state.answered = true;
+    advance();
   });
 
   ["in-a", "in-b"].forEach(function (id) { $(id).addEventListener("input", clearHint); });
-  $("btn-hint").addEventListener("click", showHint);
+  btnHint.addEventListener("click", showHint);
+  $("btn-new").addEventListener("click", startRound);
 
   document.querySelectorAll('input[name="mode"]').forEach(function (r) {
     r.addEventListener("change", function () {
-      if (r.checked) { state.mode = r.value; newQuestion(); }
+      if (!r.checked) return;
+      state.mode = r.value;
+      if (!summary.hidden) startRound();
+      else if (state.answered) advance();
+      else newQuestion();
     });
   });
 
-  setStats();
   newQuestion();
 })();
 </script>
