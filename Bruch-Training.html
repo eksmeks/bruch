@@ -1,0 +1,367 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Bruch-Training</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: schmale, einspaltige Übungskarte; Zahlen in Monospace, Brüche als gestapelte Darstellung */
+  :root {
+    --bg: #eef1f4;
+    --surface: #ffffff;
+    --surface-2: #e4e9ee;
+    --fg: #14212b;
+    --muted: #586873;
+    --line: #c9d2da;
+    --accent: #0a6b6f;
+    --accent-fg: #ffffff;
+    --ok: #17783f;
+    --ok-bg: #dff1e6;
+    --bad: #b02a22;
+    --bad-bg: #f8e1df;
+    --font-head: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e151b;
+      --surface: #16212a;
+      --surface-2: #1f2d38;
+      --fg: #e5ecf1;
+      --muted: #94a5b1;
+      --line: #2e3e4b;
+      --accent: #4fc4bc;
+      --accent-fg: #07201f;
+      --ok: #6fd698;
+      --ok-bg: #173225;
+      --bad: #ff8d84;
+      --bad-bg: #3a1c1a;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e151b;
+    --surface: #16212a;
+    --surface-2: #1f2d38;
+    --fg: #e5ecf1;
+    --muted: #94a5b1;
+    --line: #2e3e4b;
+    --accent: #4fc4bc;
+    --accent-fg: #07201f;
+    --ok: #6fd698;
+    --ok-bg: #173225;
+    --bad: #ff8d84;
+    --bad-bg: #3a1c1a;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+    padding-block: 28px 40px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  h1 { font-family: var(--font-head); font-size: 1.6rem; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+  .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .stat span { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .stat b { font-family: var(--font-num); font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 10px; }
+  .modes label { flex: 1 1 auto; text-align: center; padding: 7px 10px; border-radius: 7px; font-size: 0.85rem; cursor: pointer; color: var(--muted); }
+  .modes input { position: absolute; opacity: 0; pointer-events: none; }
+  .modes input:checked + span { color: var(--fg); }
+  .modes label:has(input:checked) { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+  .modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 22px 20px; display: flex; flex-direction: column; gap: 18px; }
+  .prompt { font-family: var(--font-head); font-size: 1.15rem; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0; }
+  .big { font-family: var(--font-num); font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .frac { display: inline-flex; flex-direction: column; align-items: center; font-family: var(--font-num); font-weight: 600; font-size: 1.9rem; line-height: 1.15; }
+  .frac .top { padding: 0 10px 3px; }
+  .frac .bar { align-self: stretch; height: 2px; background: var(--fg); border-radius: 1px; }
+  .frac .bot { padding: 3px 10px 0; }
+
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+  input.num {
+    font-family: var(--font-num); font-size: 1.25rem; font-variant-numeric: tabular-nums;
+    background: var(--bg); color: var(--fg); border: 1.5px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; width: 100%; min-width: 0;
+  }
+  input.num:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+  input.num:disabled { opacity: 0.75; }
+
+  .frac-input { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px; width: 130px; max-width: 100%; }
+  .frac-input .bar { height: 2px; background: var(--fg); border-radius: 1px; }
+  .frac-input input { text-align: center; }
+  .frac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; }
+  .live { font-family: var(--font-num); font-size: 1.1rem; color: var(--muted); min-height: 1.6em; overflow-wrap: anywhere; }
+  .live b { color: var(--fg); font-weight: 600; }
+  .hint { font-size: 0.82rem; color: var(--muted); margin: 0; }
+
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 10px 18px;
+    border: 1.5px solid var(--accent); background: var(--accent); color: var(--accent-fg);
+  }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  .feedback { border-radius: 8px; padding: 12px 14px; font-size: 0.95rem; display: flex; flex-direction: column; gap: 4px; }
+  .feedback strong { font-family: var(--font-head); font-size: 1.05rem; }
+  .feedback code { font-family: var(--font-num); overflow-wrap: anywhere; }
+  .feedback.ok { background: var(--ok-bg); color: var(--ok); }
+  .feedback.bad { background: var(--bad-bg); color: var(--bad); }
+  .feedback .detail { color: var(--fg); }
+  .error { color: var(--bad); font-size: 0.88rem; min-height: 1.3em; margin: 0; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .feedback { animation: pop 0.18s ease-out; }
+    @keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+
+<div class="wrap">
+  <header>
+    <h1>Bruch-Training</h1>
+    <p class="sub">Brüche a/b mit a &lt; 100 und b &lt; 20 im Kopf in Dezimalzahlen umrechnen, und zurück.</p>
+  </header>
+
+  <div class="stats" aria-label="Punktestand">
+    <div class="stat"><span>Richtig</span><b id="st-ok">0</b></div>
+    <div class="stat"><span>Versuche</span><b id="st-total">0</b></div>
+    <div class="stat"><span>Serie</span><b id="st-streak">0</b></div>
+  </div>
+
+  <div class="modes" role="radiogroup" aria-label="Aufgabentyp">
+    <label><input type="radio" name="mode" value="mixed" checked><span>Gemischt</span></label>
+    <label><input type="radio" name="mode" value="f2d"><span>Bruch → Dezimal</span></label>
+    <label><input type="radio" name="mode" value="d2f"><span>Dezimal → Bruch</span></label>
+  </div>
+
+  <form class="card" id="quiz" autocomplete="off" novalidate>
+    <!-- Typ 1: Bruch -> Dezimalzahl -->
+    <section id="q-f2d" class="stack" hidden style="display:flex;flex-direction:column;gap:16px">
+      <p class="prompt">Was ist
+        <span class="frac" aria-label="Bruch"><span class="top" id="f-a"></span><span class="bar"></span><span class="bot" id="f-b"></span></span>
+        <span class="big">?</span>
+      </p>
+      <label class="field" for="dec">Deine Antwort (Dezimalzahl, Punkt oder Komma)
+        <input class="num" id="dec" type="text" inputmode="decimal" placeholder="z. B. 2.8571">
+      </label>
+      <p class="hint">Die ersten 4 Nachkommastellen müssen stimmen.</p>
+    </section>
+
+    <!-- Typ 2: Dezimalzahl -> Bruch -->
+    <section id="q-d2f" hidden style="display:flex;flex-direction:column;gap:16px">
+      <p class="prompt">Welche ganzen Zahlen a und b ergeben <span class="big" id="target"></span>?</p>
+      <div class="frac-row">
+        <div class="frac-input">
+          <input class="num" id="in-a" type="text" inputmode="numeric" aria-label="a (Zähler, kleiner als 100)" placeholder="a">
+          <span class="bar"></span>
+          <input class="num" id="in-b" type="text" inputmode="numeric" aria-label="b (Nenner, kleiner als 20)" placeholder="b">
+        </div>
+        <div class="live" id="live" aria-live="polite"></div>
+      </div>
+      <p class="hint">Es gilt a &lt; 100 und b &lt; 20. Jeder Bruch, dessen ersten 4 Nachkommastellen stimmen, zählt.</p>
+    </section>
+
+    <p class="error" id="error" role="alert"></p>
+    <div class="feedback" id="feedback" role="status" hidden></div>
+
+    <div class="actions">
+      <button type="submit" id="btn-check">Prüfen</button>
+      <button type="button" class="secondary" id="btn-skip">Überspringen</button>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  var S = 10000;
+  var state = { mode: "mixed", q: null, answered: false, ok: 0, total: 0, streak: 0 };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var form = $("quiz"), errEl = $("error"), fb = $("feedback");
+  var btnCheck = $("btn-check"), btnSkip = $("btn-skip");
+
+  function rnd(n) { return Math.floor(Math.random() * n); }
+  function gcd(x, y) { return y ? gcd(y, x % y) : x; }
+
+  // Exakte Werte: abgeschnitten (t) und gerundet (r) auf 4 Nachkommastellen, als ganze Zahlen
+  function valOf(a, b) {
+    return { t: Math.floor((a * S) / b), r: Math.floor((2 * a * S + b) / (2 * b)) };
+  }
+  function match(u, c) { return u.t === c.t || u.r === c.r; }
+
+  // 7 Nachkommastellen, abgeschnitten
+  function fmt7(a, b) {
+    var n = Math.floor((a * 1e7) / b);
+    var ip = Math.floor(n / 1e7);
+    var fp = String(n % 1e7);
+    while (fp.length < 7) fp = "0" + fp;
+    var more = (a * 1e7) % b !== 0;
+    return ip + "." + fp + (more ? "…" : "");
+  }
+
+  function parseDec(s) {
+    s = s.trim().replace(",", ".");
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
+    var parts = s.split(".");
+    var ip = parts[0] || "0";
+    var f = ((parts[1] || "") + "00000").slice(0, 5);
+    var t = parseInt(ip, 10) * S + parseInt(f.slice(0, 4), 10);
+    var r = t + (parseInt(f.charAt(4), 10) >= 5 ? 1 : 0);
+    return { t: t, r: r };
+  }
+
+  function parseFraction() {
+    var sa = $("in-a").value.trim(), sb = $("in-b").value.trim();
+    if (!/^\d+$/.test(sa) || !/^\d+$/.test(sb)) return { error: "Bitte ganze Zahlen für a und b eingeben." };
+    var a = parseInt(sa, 10), b = parseInt(sb, 10);
+    if (a < 1) return { error: "a muss mindestens 1 sein." };
+    if (a >= 100) return { error: "a muss kleiner als 100 sein." };
+    if (b < 1) return { error: "b muss mindestens 1 sein." };
+    if (b >= 20) return { error: "b muss kleiner als 20 sein." };
+    return { a: a, b: b };
+  }
+
+  function newQuestion() {
+    var type = state.mode === "mixed" ? (Math.random() < 0.5 ? "f2d" : "d2f") : state.mode;
+    var a, b;
+    do { a = 1 + rnd(99); b = 2 + rnd(18); } while (gcd(a, b) !== 1);
+    state.q = { type: type, a: a, b: b };
+    state.answered = false;
+
+    errEl.textContent = "";
+    fb.hidden = true;
+    fb.className = "feedback";
+    btnCheck.textContent = "Prüfen";
+    btnSkip.hidden = false;
+
+    $("q-f2d").hidden = type !== "f2d";
+    $("q-d2f").hidden = type !== "d2f";
+
+    var inputs = [$("dec"), $("in-a"), $("in-b")];
+    inputs.forEach(function (el) { el.value = ""; el.disabled = false; });
+    $("live").innerHTML = "";
+
+    if (type === "f2d") {
+      $("f-a").textContent = a;
+      $("f-b").textContent = b;
+      $("dec").focus();
+    } else {
+      $("target").textContent = fmt7(a, b).replace("…", "");
+      $("in-a").focus();
+    }
+  }
+
+  function updateLive() {
+    if (!state.q || state.q.type !== "d2f") return;
+    var sa = $("in-a").value.trim(), sb = $("in-b").value.trim();
+    if (!sa || !sb) { $("live").innerHTML = ""; return; }
+    var p = parseFraction();
+    if (p.error) { $("live").textContent = ""; return; }
+    $("live").innerHTML = p.a + "/" + p.b + " = <b>" + fmt7(p.a, p.b) + "</b>";
+  }
+
+  function setStats() {
+    $("st-ok").textContent = state.ok;
+    $("st-total").textContent = state.total;
+    $("st-streak").textContent = state.streak;
+  }
+
+  function showFeedback(ok, title, lines) {
+    fb.className = "feedback " + (ok ? "ok" : "bad");
+    fb.innerHTML = "<strong></strong>";
+    fb.firstChild.textContent = title;
+    lines.forEach(function (html) {
+      var d = document.createElement("div");
+      d.className = "detail";
+      d.innerHTML = html;
+      fb.appendChild(d);
+    });
+    fb.hidden = false;
+  }
+
+  function finish(ok) {
+    state.answered = true;
+    state.total += 1;
+    if (ok) { state.ok += 1; state.streak += 1; } else { state.streak = 0; }
+    setStats();
+    ["dec", "in-a", "in-b"].forEach(function (id) { $(id).disabled = true; });
+    btnCheck.textContent = "Nächste Frage";
+    btnSkip.hidden = true;
+    btnCheck.focus();
+  }
+
+  function check() {
+    var q = state.q;
+    var c = valOf(q.a, q.b);
+    var right = q.a + "/" + q.b + " = <code>" + fmt7(q.a, q.b) + "</code>";
+
+    if (q.type === "f2d") {
+      var u = parseDec($("dec").value);
+      if (!u) { errEl.textContent = "Bitte eine Dezimalzahl eingeben, zum Beispiel 2.8571."; return; }
+      errEl.textContent = "";
+      var ok = match(u, c);
+      var shown = $("dec").value.trim().replace(",", ".");
+      showFeedback(ok, ok ? "Richtig" : "Nicht ganz", [
+        "Deine Eingabe: <code></code>".replace("<code></code>", "<code>" + escapeHtml(shown) + "</code>"),
+        "Richtig: " + right
+      ]);
+      finish(ok);
+    } else {
+      var p = parseFraction();
+      if (p.error) { errEl.textContent = p.error; return; }
+      errEl.textContent = "";
+      var ok2 = match(valOf(p.a, p.b), c);
+      showFeedback(ok2, ok2 ? "Richtig" : "Nicht ganz", [
+        "Dein Bruch: " + p.a + "/" + p.b + " = <code>" + fmt7(p.a, p.b) + "</code>",
+        "Gesucht: <code>" + fmt7(q.a, q.b).replace("…", "") + "</code>",
+        ok2 ? "Ein passendes Beispiel: " + q.a + "/" + q.b : "Ein passender Bruch: " + q.a + "/" + q.b
+      ]);
+      finish(ok2);
+    }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (state.answered) newQuestion(); else check();
+  });
+
+  btnSkip.addEventListener("click", function () {
+    var q = state.q;
+    state.total += 1;
+    state.streak = 0;
+    setStats();
+    newQuestion();
+  });
+
+  ["in-a", "in-b"].forEach(function (id) { $(id).addEventListener("input", updateLive); });
+
+  document.querySelectorAll('input[name="mode"]').forEach(function (r) {
+    r.addEventListener("change", function () {
+      if (r.checked) { state.mode = r.value; newQuestion(); }
+    });
+  });
+
+  setStats();
+  newQuestion();
+})();
+</script>
+
+</body></html>
