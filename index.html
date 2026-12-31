@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Bruch-Training</title>
+<meta name="claude:search" content="Übungsseite zum Kopfrechnen mit Brüchen. Man rechnet Brüche a/b mit a unter 100 und b unter 20 in Dezimalzahlen um oder findet zu einer Dezimalzahl passende Zahlen a und b. Eine Runde hat 7 Fragen; Punkte gibt es nach richtigen Nachkommastellen und Antwortzeit. Schlichte Karte in Blaugrün, hell und dunkel.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   /* Layout: schmale, einspaltige Übungskarte; Zahlen in Monospace, Brüche als gestapelte Darstellung */
@@ -133,7 +134,8 @@
   .sum-table td { padding: 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sum-table .n { text-align: right; }
   .sum-table .mono { font-family: var(--font-num); }
-  .r-ok { color: var(--ok); } .r-bad { color: var(--bad); } .r-skip { color: var(--muted); }
+  .r-ok { color: var(--ok); } .r-bad { color: var(--bad); } .r-skip { color: var(--muted); } .r-part { color: var(--accent); }
+  .feedback.part { background: var(--surface-2); color: var(--fg); }
 
   @media (prefers-reduced-motion: no-preference) {
     .feedback { animation: pop 0.18s ease-out; }
@@ -144,7 +146,7 @@
 
 <div class="wrap">
   <header>
-    <h1>Heb dir keinen Bruch, rechne dir lieber einen.</h1>
+    <h1>Rechne dir 'nen Bruch.</h1>
     <p class="sub">Brüche a/b mit a &lt; 100 und b &lt; 20 in Dezimalzahlen umrechnen, und zurück.</p>
   </header>
 
@@ -171,7 +173,7 @@
       <label class="field" for="dec">Deine Antwort (Dezimalzahl, Punkt oder Komma)
         <input class="num" id="dec" type="text" inputmode="decimal" placeholder="z. B. 2.8571">
       </label>
-      <p class="hint">Die ersten 4 Nachkommastellen müssen stimmen.</p>
+      <p class="hint">Bis zu 4 Nachkommastellen zählen. Jede richtige Stelle gibt Punkte.</p>
     </section>
 
     <!-- Typ 2: Dezimalzahl -> Bruch -->
@@ -184,11 +186,11 @@
           <input class="num" id="in-b" type="text" inputmode="numeric" aria-label="b (Nenner, kleiner als 20)" placeholder="b">
         </div>
         <div class="hint-col">
-          <button type="button" class="secondary" id="btn-hint">hint</button>
+          <button type="button" class="secondary" id="btn-hint">(−1)</button>
           <div class="live" id="live" aria-live="polite"></div>
         </div>
       </div>
-      <p class="hint">Jeder Bruch, dessen ersten 4 Nachkommastellen stimmen, zählt.</p>
+      <p class="hint">Jeder passende Bruch zählt. Bis zu 4 Nachkommastellen werden gewertet.</p>
     </section>
 
     <p class="error" id="error" role="alert"></p>
@@ -219,9 +221,9 @@
 
 <script>
 (function () {
-  var S = 10000;
   var ROUND = 7;
-  var state = { mode: "mixed", q: null, answered: false, start: 0, results: [], best: null };
+  var MAXDIG = 4;
+  var state = { mode: "mixed", q: null, answered: false, start: 0, hints: 0, results: [], best: null, rec: null };
 
   var $ = function (id) { return document.getElementById(id); };
   var form = $("quiz"), summary = $("summary"), errEl = $("error"), fb = $("feedback");
@@ -229,14 +231,54 @@
 
   function rnd(n) { return Math.floor(Math.random() * n); }
   function gcd(x, y) { return y ? gcd(y, x % y) : x; }
-
-  // Exakte Werte: abgeschnitten (t) und gerundet (r) auf 4 Nachkommastellen, als ganze Zahlen
-  function valOf(a, b) {
-    return { t: Math.floor((a * S) / b), r: Math.floor((2 * a * S + b) / (2 * b)) };
-  }
-  function match(u, c) { return u.t === c.t || u.r === c.r; }
-
   function pad(n, len) { var s = String(n); while (s.length < len) s = "0" + s; return s; }
+
+  // BEGIN-PURE
+  function pow10(k) { return Math.pow(10, k); }
+
+  // Wert von a/b auf k Nachkommastellen als ganze Zahl: abgeschnitten (t) und gerundet (r)
+  function valK(a, b, k) {
+    var m = pow10(k);
+    return { t: Math.floor((a * m) / b), r: Math.floor((2 * a * m + b) / (2 * b)) };
+  }
+
+  // Dezimaleingabe zerlegen: Ganzzahlteil und Nachkommaziffern
+  function parseDec(s) {
+    s = s.trim().replace(",", ".");
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
+    var parts = s.split(".");
+    return { ip: parseInt(parts[0] || "0", 10), d: (parts[1] || "") + "000000" };
+  }
+
+  // Eingabe auf k Nachkommastellen als ganze Zahl: abgeschnitten (t) und gerundet (r)
+  function decK(u, k) {
+    var t = u.ip * pow10(k) + (k ? parseInt(u.d.slice(0, k), 10) : 0);
+    return { t: t, r: t + (parseInt(u.d.charAt(k), 10) >= 5 ? 1 : 0) };
+  }
+
+  // Wie viele Nachkommastellen (0 bis 4) stimmen? userAt(k) liefert den Wert des Nutzers auf k Stellen.
+  function digitsRight(userAt, a, b) {
+    for (var k = MAXDIG; k >= 1; k--) {
+      var u = userAt(k), c = valK(a, b, k);
+      if (u.t === c.t || u.r === c.r) return k;
+    }
+    return 0;
+  }
+
+  function isEasy(b) { return b === 1 || b === 2 || b === 10; }
+
+  // 4 Stellen: 7 Punkte, 3: 6, 2: 5, 1: 4, keine: 0 Punkte (dann nur Trostpunkte)
+  function score(q, n, secs) {
+    var bt = secs === 0 ? 100 : secs;      // unter 1 s zählt wie 100 s
+    var base = n > 0 ? 3 + n : 0;
+    var bonus, label = "Zeitbonus";
+    if (isEasy(q.b)) bonus = 7 / bt;
+    else if (n === 0) { bonus = 2; label = "Trostpunkte"; }
+    else if (q.b > 12) bonus = 97 / bt;
+    else bonus = 37 / bt;
+    return { base: base, bonus: bonus, label: label };
+  }
+  // END-PURE
 
   // 7 Nachkommastellen, abgeschnitten
   function fmt7(a, b) {
@@ -245,20 +287,10 @@
     return Math.floor(n / 1e7) + "." + pad(n % 1e7, 7) + (more ? "…" : "");
   }
   function dec4(a, b) {
-    var t = Math.floor((a * S) / b);
-    return Math.floor(t / S) + "." + pad(t % S, 4);
+    var t = Math.floor((a * 1e4) / b);
+    return Math.floor(t / 1e4) + "." + pad(t % 1e4, 4);
   }
-
-  function parseDec(s) {
-    s = s.trim().replace(",", ".");
-    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
-    var parts = s.split(".");
-    var ip = parts[0] || "0";
-    var f = ((parts[1] || "") + "00000").slice(0, 5);
-    var t = parseInt(ip, 10) * S + parseInt(f.slice(0, 4), 10);
-    var r = t + (parseInt(f.charAt(4), 10) >= 5 ? 1 : 0);
-    return { t: t, r: r };
-  }
+  function fmtPts(p) { return (p < 0 ? "−" : "+") + Math.abs(p).toFixed(1); }
 
   function parseFraction() {
     var sa = $("in-a").value.trim(), sb = $("in-b").value.trim();
@@ -277,20 +309,7 @@
     });
   }
 
-  // ---------- Punkte ----------
-  function isEasy(b) { return b === 1 || b === 2 || b === 10; }
-
-  function score(q, ok, secs) {
-    var bt = secs === 0 ? 100 : secs;      // unter 1 s zählt wie 100 s
-    var base = ok ? 7 : 0;
-    var bonus;
-    if (isEasy(q.b)) bonus = 7 / bt;
-    else if (!ok) bonus = 2;
-    else if (q.b > 12) bonus = 97 / bt;
-    else bonus = 37 / bt;
-    return { base: base, bonus: bonus, label: (!ok && !isEasy(q.b)) ? "Trostpunkte" : "Zeitbonus" };
-  }
-
+  // ---------- Anzeige ----------
   function tick() {
     if (state.answered || !summary.hidden) return;
     $("st-time").textContent = Math.floor((Date.now() - state.start) / 1000) + " s";
@@ -308,13 +327,19 @@
   }
 
   // ---------- Fragen ----------
-  function newQuestion() {
-    var type = state.mode === "mixed" ? (Math.random() < 0.5 ? "f2d" : "d2f") : state.mode;
-    var a, b;
-    do { a = 1 + rnd(99); b = 2 + rnd(18); } while (gcd(a, b) !== 1);
-    state.q = { type: type, a: a, b: b };
+  function newQuestion(restore) {
+    restore = restore || {};
+    var q = restore.q;
+    if (!q) {
+      var type = state.mode === "mixed" ? (Math.random() < 0.5 ? "f2d" : "d2f") : state.mode;
+      var a, b;
+      do { a = 1 + rnd(99); b = 2 + rnd(18); } while (gcd(a, b) !== 1);
+      q = { type: type, a: a, b: b };
+    }
+    state.q = q;
     state.answered = false;
-    state.start = Date.now();
+    state.start = Date.now() - (restore.elapsed || 0);
+    state.hints = restore.hints || 0;
     tick();
 
     errEl.textContent = "";
@@ -323,19 +348,25 @@
     btnCheck.textContent = "Prüfen";
     btnSkip.hidden = false;
     btnHint.hidden = false;
+    form.hidden = false;
+    summary.hidden = true;
 
-    $("q-f2d").hidden = type !== "f2d";
-    $("q-d2f").hidden = type !== "d2f";
+    $("q-f2d").hidden = q.type !== "f2d";
+    $("q-d2f").hidden = q.type !== "d2f";
 
-    ["dec", "in-a", "in-b"].forEach(function (id) { $(id).value = ""; $(id).disabled = false; });
+    var vals = restore.vals || {};
+    $("dec").value = vals.dec || "";
+    $("in-a").value = vals.a || "";
+    $("in-b").value = vals.b || "";
+    ["dec", "in-a", "in-b"].forEach(function (id) { $(id).disabled = false; });
     clearHint();
 
-    if (type === "f2d") {
-      $("f-a").textContent = a;
-      $("f-b").textContent = b;
+    if (q.type === "f2d") {
+      $("f-a").textContent = q.a;
+      $("f-b").textContent = q.b;
       $("dec").focus();
     } else {
-      $("target").textContent = fmt7(a, b).replace("…", "");
+      $("target").textContent = fmt7(q.a, q.b).replace("…", "");
       $("in-a").focus();
     }
     setStats();
@@ -346,12 +377,14 @@
     var p = parseFraction();
     if (p.error) { $("live").textContent = ""; errEl.textContent = p.error; return; }
     errEl.textContent = "";
-    $("live").innerHTML = p.a + "/" + p.b + " = <b>" + fmt7(p.a, p.b) + "</b>";
+    state.hints += 1;
+    $("live").innerHTML = p.a + "/" + p.b + " = <b>" + fmt7(p.a, p.b) + "</b>" +
+      (state.hints ? "<br><small>Hint-Abzug bisher: −" + state.hints + "</small>" : "");
   }
   function clearHint() { $("live").innerHTML = ""; }
 
-  function showFeedback(ok, title, lines) {
-    fb.className = "feedback " + (ok ? "ok" : "bad");
+  function showFeedback(kind, title, lines) {
+    fb.className = "feedback " + kind;
     fb.innerHTML = "<strong></strong>";
     fb.firstChild.textContent = title;
     lines.forEach(function (html) {
@@ -363,18 +396,23 @@
     fb.hidden = false;
   }
 
-  function resolve(ok, lines) {
+  function resolve(n, lines) {
     var q = state.q;
     var secs = Math.floor((Date.now() - state.start) / 1000);
-    var sc = score(q, ok, secs);
-    var pts = sc.base + sc.bonus;
-    state.results.push({ a: q.a, b: q.b, ok: ok, skipped: false, secs: secs, pts: pts });
+    var sc = score(q, n, secs);
+    var pts = sc.base + sc.bonus - state.hints;
+    state.results.push({ a: q.a, b: q.b, n: n, ok: n === MAXDIG, skipped: false, secs: secs, pts: pts, hints: state.hints });
     state.answered = true;
     $("st-time").textContent = secs + " s";
 
+    var digitLine = "Richtige Nachkommastellen: <code>" + n + " von " + MAXDIG + "</code>";
     var timeLine = "Brain time: <code>" + secs + " s</code>" + (secs === 0 ? " (zählt als 100 s)" : "");
-    var ptsLine = "Punkte: <b>+" + pts.toFixed(1) + "</b> (" + sc.base + " + " + sc.bonus.toFixed(1) + " " + sc.label + ")";
-    showFeedback(ok, ok ? "Richtig" : "Nicht ganz", lines.concat([timeLine, ptsLine]));
+    var parts = sc.base + " + " + sc.bonus.toFixed(1) + " " + sc.label + (state.hints ? " − " + state.hints + " Hint" : "");
+    var ptsLine = "Punkte: <b>" + fmtPts(pts) + "</b> (" + parts + ")";
+
+    var kind = n === MAXDIG ? "ok" : n > 0 ? "part" : "bad";
+    var title = n === MAXDIG ? "Richtig" : n > 0 ? "Fast: " + n + " von " + MAXDIG + " Stellen" : "Nicht ganz";
+    showFeedback(kind, title, lines.concat([digitLine, timeLine, ptsLine]));
 
     ["dec", "in-a", "in-b"].forEach(function (id) { $(id).disabled = true; });
     btnCheck.textContent = state.results.length >= ROUND ? "Ergebnis anzeigen" : "Nächste Frage";
@@ -387,13 +425,12 @@
 
   function check() {
     var q = state.q;
-    var c = valOf(q.a, q.b);
-    var ok, lines;
+    var n, lines;
 
     if (q.type === "f2d") {
       var u = parseDec($("dec").value);
       if (!u) { errEl.textContent = "Bitte eine Dezimalzahl eingeben, zum Beispiel 2.8571."; return; }
-      ok = match(u, c);
+      n = digitsRight(function (k) { return decK(u, k); }, q.a, q.b);
       var shown = $("dec").value.trim().replace(",", ".");
       lines = [
         "Deine Eingabe: <code>" + escapeHtml(shown) + "</code>",
@@ -402,15 +439,15 @@
     } else {
       var p = parseFraction();
       if (p.error) { errEl.textContent = p.error; return; }
-      ok = match(valOf(p.a, p.b), c);
+      n = digitsRight(function (k) { return valK(p.a, p.b, k); }, q.a, q.b);
       lines = [
         "Dein Bruch: " + p.a + "/" + p.b + " = <code>" + fmt7(p.a, p.b) + "</code>",
         "Gesucht: <code>" + fmt7(q.a, q.b).replace("…", "") + "</code>",
-        (ok ? "Ein passendes Beispiel: " : "Ein passender Bruch: ") + q.a + "/" + q.b
+        (n === MAXDIG ? "Ein passendes Beispiel: " : "Ein passender Bruch: ") + q.a + "/" + q.b
       ];
     }
     errEl.textContent = "";
-    resolve(ok, lines);
+    resolve(n, lines);
   }
 
   // ---------- Runden ----------
@@ -420,12 +457,11 @@
 
   function startRound() {
     state.results = [];
-    summary.hidden = true;
-    form.hidden = false;
+    state.rec = null;
     newQuestion();
   }
 
-  function showSummary() {
+  function showSummary(saved) {
     var total = 0, okc = 0, tsum = 0, tn = 0;
     state.results.forEach(function (r) {
       total += r.pts;
@@ -434,26 +470,28 @@
     });
 
     $("sum-total").textContent = total.toFixed(1);
-    $("sum-meta").textContent = okc + " von " + ROUND + " richtig" +
+    $("sum-meta").textContent = okc + " von " + ROUND + " ganz richtig" +
       (tn ? " · Ø " + (tsum / tn).toFixed(1) + " s pro Frage" : "");
 
     var rec = $("sum-record");
-    if (state.best === null) {
-      rec.textContent = "Bestmarke dieser Sitzung: " + total.toFixed(1);
-      rec.className = "sum-record";
-    } else if (total > state.best) {
-      rec.textContent = "Neue Bestmarke. Vorher: " + state.best.toFixed(1);
-      rec.className = "sum-record new";
+    if (saved) {
+      state.rec = saved;
     } else {
-      rec.textContent = "Bestmarke dieser Sitzung: " + state.best.toFixed(1);
-      rec.className = "sum-record";
+      if (state.best === null) state.rec = { text: "Bestmarke dieser Sitzung: " + total.toFixed(1), cls: "sum-record" };
+      else if (total > state.best) state.rec = { text: "Neue Bestmarke. Vorher: " + state.best.toFixed(1), cls: "sum-record new" };
+      else state.rec = { text: "Bestmarke dieser Sitzung: " + state.best.toFixed(1), cls: "sum-record" };
+      if (state.best === null || total > state.best) state.best = total;
     }
-    if (state.best === null || total > state.best) state.best = total;
+    rec.textContent = state.rec.text;
+    rec.className = state.rec.cls;
 
     var body = $("sum-body");
     body.innerHTML = "";
     state.results.forEach(function (r, i) {
-      var st = r.skipped ? ["übersprungen", "r-skip"] : r.ok ? ["richtig", "r-ok"] : ["falsch", "r-bad"];
+      var st = r.skipped ? ["übersprungen", "r-skip"]
+        : r.ok ? ["richtig", "r-ok"]
+        : r.n > 0 ? [r.n + " von " + MAXDIG + " Stellen", "r-part"]
+        : ["falsch", "r-bad"];
       var tr = document.createElement("tr");
       tr.innerHTML =
         "<td>" + (i + 1) + "</td>" +
@@ -464,6 +502,7 @@
       body.appendChild(tr);
     });
 
+    state.answered = true;
     form.hidden = true;
     summary.hidden = false;
     setStats();
@@ -478,7 +517,7 @@
 
   btnSkip.addEventListener("click", function () {
     var q = state.q;
-    state.results.push({ a: q.a, b: q.b, ok: false, skipped: true, secs: null, pts: 0 });
+    state.results.push({ a: q.a, b: q.b, n: 0, ok: false, skipped: true, secs: null, pts: -state.hints, hints: state.hints });
     state.answered = true;
     advance();
   });
@@ -497,7 +536,33 @@
     });
   });
 
-  newQuestion();
+  // ---------- Start und Wiederherstellung nach einer neuen Version ----------
+  if (window.claude && window.claude.hot && window.claude.hot.snapshot) {
+    window.claude.hot.snapshot(function () {
+      return {
+        mode: state.mode, results: state.results, best: state.best, rec: state.rec,
+        q: state.q, answered: state.answered, hints: state.hints,
+        elapsed: Date.now() - state.start, inSummary: !summary.hidden,
+        vals: { dec: $("dec").value, a: $("in-a").value, b: $("in-b").value }
+      };
+    });
+  }
+
+  function start(d) {
+    if (d && d.mode && Array.isArray(d.results)) {
+      state.mode = d.mode;
+      var radio = document.querySelector('input[name="mode"][value="' + d.mode + '"]');
+      if (radio) radio.checked = true;
+      state.results = d.results;
+      state.best = typeof d.best === "number" ? d.best : null;
+      if (d.inSummary && d.rec) { showSummary(d.rec); return; }
+      if (d.q && !d.answered) { newQuestion({ q: d.q, elapsed: d.elapsed, hints: d.hints, vals: d.vals }); return; }
+      if (d.answered) { advance(); return; }
+    }
+    newQuestion();
+  }
+  if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+  else start(window.claude && window.claude.hot ? window.claude.hot.data : null);
 })();
 </script>
 
